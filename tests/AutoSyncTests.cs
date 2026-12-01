@@ -33,6 +33,8 @@ class AutoSyncTests {
             var custom=new AutoSyncSettings();custom.Load();Check(custom.Hours==8&&!custom.Enabled,"legacy custom interval remains unchanged");
             settings.Apply(new Dictionary<string,object>{{"peer","AABBCCDDEEFF"},{"enabled",false},{"hours",4}});settings.Save();
             var restored=new AutoSyncSettings();restored.Load();Check(!restored.Enabled&&restored.Hours==4&&restored.Peer=="AABBCCDDEEFF","pause, trusted peer and interval persist across restart");
+            restored.LastAttempt=now.AddHours(8);restored.LastSuccess=now;restored.Phase="连接手机";restored.Error="10049: no service";restored.Save();
+            var failed=new AutoSyncSettings();failed.Load();Check(failed.LastAttempt==now.AddHours(8)&&failed.LastSuccess==now&&failed.Phase=="连接手机"&&failed.Error.Contains("10049"),"failed connection diagnostics survive restart without reporting a false success");
             bool rejected=false;try{restored.Apply(new Dictionary<string,object>{{"peer","bad"},{"enabled",true},{"hours",0}});}catch(ArgumentException){rejected=true;}Check(rejected,"invalid peer or interval rejected");
         }finally{Directory.Delete(Program.DataDir,true);}
         Console.WriteLine("TOTAL "+count);

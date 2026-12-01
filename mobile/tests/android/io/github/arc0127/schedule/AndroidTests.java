@@ -220,9 +220,24 @@ public final class AndroidTests extends Instrumentation {
         NotificationManager notifications=context.getSystemService(NotificationManager.class);
         StatusBarNotification initial=Arrays.stream(notifications.getActiveNotifications()).filter(n->n.getId()==6201).findFirst().orElseThrow(()->new AssertionError("Missing service notification"));
         CharSequence quietText=initial.getNotification().extras.getCharSequence(Notification.EXTRA_TEXT);
-        check(quietText.toString().equals("后台服务已开启 / Background service enabled"),"background notification uses fixed neutral text");
+        check(quietText.toString().equals("后台同步 / Background sync"),"background notification uses short neutral text");
         check(initial.getNotification().getSmallIcon().getResId()==android.R.drawable.ic_menu_my_calendar,"service icon is a calendar rather than an active-sync indicator");
         check(notifications.getNotificationChannel("schedule-sync").getImportance()==NotificationManager.IMPORTANCE_LOW,"foreground channel stays silent without bypassing system requirements");
+        Intent channelSettings=SyncService.notificationSettings(context);
+        check(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS.equals(channelSettings.getAction())&&"schedule-sync".equals(channelSettings.getStringExtra(android.provider.Settings.EXTRA_CHANNEL_ID))&&context.getPackageName().equals(channelSettings.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE)),"hide-notification shortcut targets only the background-sync channel");
+        check((initial.getNotification().flags&Notification.FLAG_LOCAL_ONLY)!=0,"background service notification stays on this device");
+        js(web,"selectTab('sync');true");
+        check("true".equals(js(web,"[...document.querySelectorAll('button')].some(b=>/隐藏后台同步通知|Hide background sync notification/.test(b.textContent))")),"sync page offers separate notification control without pausing sync");
+        BluetoothSync retired=new BluetoothSync(context,null,null,"00:11:22:33:44:55",()->{},value->{},null);
+        check(retired.retireIfIdle(Long.MAX_VALUE),"missing listener worker is retired rather than treated as ready");
+        BluetoothSync active=new BluetoothSync(context,null,null,"00:11:22:33:44:55",()->{},value->{},null);
+        java.lang.reflect.Field workerField=BluetoothSync.class.getDeclaredField("worker");workerField.setAccessible(true);
+        CountDownLatch releaseWorker=new CountDownLatch(1);
+        Thread idleWorker=new Thread(()->{try{releaseWorker.await();}catch(InterruptedException ignored){}});idleWorker.start();workerField.set(active,idleWorker);
+        try{
+            check(!active.retireIfIdle(Long.MAX_VALUE),"periodic health check preserves a live idle listener and its service registration");
+            check(active.retireIfIdle(0),"idle listener can be replaced immediately when app resumes");
+        }finally{releaseWorker.countDown();idleWorker.join();active.close();}
         for(String update:new String[]{"syncing","error:TEST disconnected","retrying:TEST retry","review","synced"}){
             runOnMainSync(()->{try{java.lang.reflect.Method method=SyncService.class.getDeclaredMethod("setStatus",String.class);method.setAccessible(true);method.invoke(SyncService.current,update);}catch(Exception error){throw new RuntimeException(error);}});
             SystemClock.sleep(50);
@@ -231,6 +246,7 @@ public final class AndroidTests extends Instrumentation {
         }
         check(SyncService.settings(context).getString("lastError").equals("TEST retry")&&SyncService.settings(context).getLong("lastSync")>1234,"quiet notification retains errors and last successful sync for inspection");
         JournalAccess access=SyncService.current.access;String source=String.join("",Collections.nCopies(64,"a"));
+        js(web,"save(next=>{next.analyses={'background-analysis':ScheduleAnalysis.create('codex','Synthetic background analysis',[{key:'note/test',label:'Test',text:'What observation would change this?'}]).row};});true");
         byte[] before=Files.readAllBytes(new File(context.getFilesDir(),"journal.json").toPath());
         js(web,"activeDraft={text:'UNSAVED-DRAFT'};true");
         boolean refused=false;try{access.prepare(source,true);}catch(Exception expected){refused=true;}finally{access.end();}
@@ -238,19 +254,23 @@ public final class AndroidTests extends Instrumentation {
         check("true".equals(js(web,"activeDraft.text==='UNSAVED-DRAFT'&&!document.querySelector('#application').inert")),"deferred sync preserves draft and editing ability");
         check(Arrays.equals(before,Files.readAllBytes(new File(context.getFilesDir(),"journal.json").toPath())),"deferred sync does not write journal");
         js(web,"activeDraft=null;true");
-        runOnMainSync(activity::finish);SystemClock.sleep(500);
-        check(SyncService.activity==null&&SyncService.current!=null,"destroying Activity leaves background service alive");
+        runOnMainSync(activity::finish);
+        for(int i=0;i<50&&SyncService.activity!=null;i++)SystemClock.sleep(100);
+        check(SyncService.activity==null&&SyncService.current!=null,"destroying Activity leaves background service alive: activity="+SyncService.activity+", service="+SyncService.current);
         JSONObject sent=access.prepare(source,true);
+        check(sent.getJSONObject("entities").has("analysis/background-analysis"),"headless service exports analysis requests together with ordinary notes instead of blocking the entire sync");
         check(sent.getJSONObject("entities").has("idea/phone-idea"),"headless service exports ideas without Activity");
         check(sent.getJSONObject("assets").length()>0,"headless service preserves original-image descriptors");
         check(!JournalTransfer.accept(source,sent,new JSONObject().put("schema",2).put("source",source).put("status","pending-review"),access),"background conflict response cannot commit records");access.end();
         check(Arrays.equals(before,Files.readAllBytes(new File(context.getFilesDir(),"journal.json").toPath())),"conflict leaves exact journal bytes unchanged");
         sent=access.prepare(source,true);JSONObject entities=new JSONObject(sent.getJSONObject("entities").toString());
         entities.put("note/2034-03-13",new JSONObject().put("date","2034-03-13").put("text","BACKGROUND DESKTOP NOTE").put("title","").put("important",false).put("formats",new JSONArray()));
+        entities.getJSONObject("analysis/background-analysis").put("status","completed").put("model","synthetic-test").put("result","A concrete follow-up question.");
         JSONObject response=new JSONObject().put("schema",2).put("source",source).put("entities",entities).put("conflicts",new JSONObject()).put("assets",sent.getJSONObject("assets"));
         check(JournalTransfer.accept(source,sent,response,access),"headless service commits accepted records");access.end();
         JSONObject saved=new JSONObject(new String(Files.readAllBytes(new File(context.getFilesDir(),"journal.json").toPath()),java.nio.charset.StandardCharsets.UTF_8));
         check(saved.getJSONObject("days").getString("2034-03-13").equals("BACKGROUND DESKTOP NOTE"),"background note persisted to disk");
+        check(saved.getJSONObject("analyses").getJSONObject("background-analysis").getString("result").equals("A concrete follow-up question."),"headless service validates and saves a returned analysis without losing notes or projects");
         check(saved.toString().contains("phone-idea")&&saved.toString().contains("phone-project"),"phone ideas and project binding survive background commit");
         check(EventStore.get(context).visible().toString().contains("手机原有日程"),"phone event survives background commit");
         check(!JournalAccess.busy,"background session releases shared edit lock");

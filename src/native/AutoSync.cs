@@ -24,8 +24,10 @@ internal sealed class AutoSyncSettings
     internal string Peer="",Message="请选择要同步的手机",Error="";
     internal int Hours=1;
     internal DateTime LastSuccess=DateTime.MinValue;
+    internal DateTime LastAttempt=DateTime.MinValue;
+    internal string Phase="";
     string PathName{get{return Path.Combine(Program.DataDir,"auto-sync.json");}}
-    internal Map View(){return new Map{{"enabled",Enabled},{"peer",Peer},{"hours",Hours},{"lastSync",LastSuccess==DateTime.MinValue?"":LastSuccess.ToLocalTime().ToString("yyyy-MM-dd HH:mm")},{"lastSuccessUtc",LastSuccess.ToString("o")},{"message",Message},{"error",Error}};}
+    internal Map View(){return new Map{{"enabled",Enabled},{"peer",Peer},{"hours",Hours},{"lastSync",LastSuccess==DateTime.MinValue?"":LastSuccess.ToLocalTime().ToString("yyyy-MM-dd HH:mm")},{"lastSuccessUtc",LastSuccess.ToString("o")},{"lastAttemptUtc",LastAttempt.ToString("o")},{"lastAttempt",LastAttempt==DateTime.MinValue?"":LastAttempt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")},{"phase",Phase},{"message",Message},{"error",Error}};}
     internal void Load(){
         if(!File.Exists(PathName))return;
         var p=Program.Json.Deserialize<Map>(File.ReadAllText(PathName));
@@ -33,6 +35,9 @@ internal sealed class AutoSyncSettings
         if(migrate&&Convert.ToInt32(p["hours"])==2)p["hours"]=1;
         Apply(p);object last;
         if(p.TryGetValue("lastSuccessUtc",out last))DateTime.TryParse(Convert.ToString(last),null,System.Globalization.DateTimeStyles.RoundtripKind,out LastSuccess);
+        if(p.TryGetValue("lastAttemptUtc",out last))DateTime.TryParse(Convert.ToString(last),null,System.Globalization.DateTimeStyles.RoundtripKind,out LastAttempt);
+        if(p.TryGetValue("phase",out last))Phase=Convert.ToString(last);
+        if(p.TryGetValue("error",out last))Error=Convert.ToString(last);
         if(migrate)Save();
     }
     internal void Apply(Map p){

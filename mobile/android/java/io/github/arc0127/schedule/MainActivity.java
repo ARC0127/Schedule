@@ -565,6 +565,7 @@ public final class MainActivity extends Activity {
                         case "bluetoothSettings": startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); break;
                         case "companion": CompanionConnection.request(MainActivity.this,SyncService.preferences(MainActivity.this).getString("peer",""));break;
                         case "backgroundSettings": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));break;
+                        case "syncNotification": startActivity(SyncService.notificationSettings(MainActivity.this));break;
                         case "wifiPermission": requestPermissions(new String[]{Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION},3);break;
                         case "autoSync": {
                             JSONObject config=new JSONObject(value);

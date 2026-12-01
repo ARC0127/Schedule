@@ -1544,6 +1544,7 @@
     autoSyncConfig=config;$('#j-auto-sync').checked=config.enabled;$('#j-auto-sync-hours').value=String(config.hours);
     $('#j-auto-sync-status').textContent=config.enabled?(config.message||'等待自动连接'):'自动同步已暂停';
     $('#j-auto-sync-last').textContent=config.lastSync?`上次成功同步：${config.lastSync}`:'尚未成功同步';
+    $('#j-auto-sync-attempt').textContent=config.lastAttempt?`最近检查：${config.lastAttempt}${config.phase?` · ${config.phase}`:''}`:'';
     if(!bluetoothBusy&&config.error)showSyncError(config.error);
     if(!bluetoothBusy&&config.message==='已自动同步'&&(config.lastSuccessUtc||config.lastSync)!==previousSuccess){showSyncError('');bluetoothStatus.textContent='';}
   }

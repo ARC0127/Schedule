@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace ScheduleSync
 {
@@ -27,6 +28,17 @@ namespace ScheduleSync
         [DllImport("ws2_32.dll")] static extern int connect(IntPtr socket, byte[] address, int size);
         [DllImport("ws2_32.dll")] static extern int send(IntPtr socket, byte[] bytes, int length, int flags);
         [DllImport("ws2_32.dll")] static extern int recv(IntPtr socket, [Out] byte[] bytes, int length, int flags);
+        [StructLayout(LayoutKind.Sequential)] struct ServiceQuery {
+            public int Size;public IntPtr Name,Service,Version,Comment;public int Namespace;public IntPtr Provider,Context;public int ProtocolCount;public IntPtr Protocols,QueryString;public int AddressCount;public IntPtr Addresses;public int Flags;public IntPtr Blob;
+        }
+        [StructLayout(LayoutKind.Sequential)] struct SocketAddress {public IntPtr Pointer;public int Size;}
+        [StructLayout(LayoutKind.Sequential)] struct ServiceAddresses {public SocketAddress Local,Remote;public int Type,Protocol;}
+        [DllImport("ws2_32.dll",CharSet=CharSet.Unicode)] static extern int WSAAddressToString(byte[] address,int length,IntPtr info,StringBuilder text,ref int size);
+        [DllImport("ws2_32.dll",CharSet=CharSet.Unicode)] static extern int WSALookupServiceBegin(ref ServiceQuery query,int flags,out IntPtr handle);
+        [DllImport("ws2_32.dll",CharSet=CharSet.Unicode)] static extern int WSALookupServiceNext(IntPtr handle,int flags,ref int size,IntPtr buffer);
+        [DllImport("ws2_32.dll")] static extern int WSALookupServiceEnd(IntPtr handle);
+        // Values from the Windows SDK WinSock2.h (some Learn tables swap these).
+        internal const int FlushServiceCache=0x1000, ReturnServiceAddress=0x100;
 
         [StructLayout(LayoutKind.Sequential)]
         struct Search
@@ -119,10 +131,53 @@ namespace ScheduleSync
             try
             {
                 byte[] endpoint = Endpoint(address);
-                if (connect(stream.handle, endpoint, endpoint.Length) != 0) throw new SocketException(WSAGetLastError());
+                if (connect(stream.handle, endpoint, endpoint.Length) != 0) {
+                    int error=WSAGetLastError();
+                    if(error!=10049&&error!=10064)throw new SocketException(error);
+                    // Android may re-register the same service on a new channel
+                    // after a broken pipe or restart. Do not retry cached SDP forever.
+                    stream.Dispose();stream=new Rfcomm();endpoint=FreshEndpoint(address);
+                    if(connect(stream.handle,endpoint,endpoint.Length)!=0)throw new SocketException(WSAGetLastError());
+                }
                 return stream;
             }
             catch { stream.Dispose(); throw; }
+        }
+
+        internal static byte[] FreshEndpoint(ulong address) {
+            IntPtr service=Marshal.AllocHGlobal(16),context=IntPtr.Zero,buffer=IntPtr.Zero,lookup=IntPtr.Zero;
+            try {
+                var endpoint=Endpoint(address);Array.Clear(endpoint,10,20);var text=new StringBuilder(256);int textSize=256;
+                if(WSAAddressToString(endpoint,endpoint.Length,IntPtr.Zero,text,ref textSize)!=0)throw new SocketException(WSAGetLastError());
+                Marshal.Copy(Service.ToByteArray(),0,service,16);context=Marshal.StringToHGlobalUni(text.ToString());
+                var query=new ServiceQuery{Size=Marshal.SizeOf(typeof(ServiceQuery)),Service=service,Namespace=16,Context=context};
+                if(WSALookupServiceBegin(ref query,FlushServiceCache|ReturnServiceAddress,out lookup)!=0)throw new SocketException(WSAGetLastError());
+                int capacity=65536;buffer=Marshal.AllocHGlobal(capacity);
+                while(true){
+                    int size=capacity;Marshal.StructureToPtr(new ServiceQuery{Size=query.Size},buffer,false);
+                    if(WSALookupServiceNext(lookup,ReturnServiceAddress,ref size,buffer)!=0){
+                        int error=WSAGetLastError();
+                        if(error==10014&&size>capacity&&size<=1048576){buffer=Marshal.ReAllocHGlobal(buffer,(IntPtr)size);capacity=size;continue;}
+                        throw new SocketException(error);
+                    }
+                    var found=(ServiceQuery)Marshal.PtrToStructure(buffer,typeof(ServiceQuery));
+                    for(int i=0;i<found.AddressCount;i++){
+                        var pair=(ServiceAddresses)Marshal.PtrToStructure(IntPtr.Add(found.Addresses,i*Marshal.SizeOf(typeof(ServiceAddresses))),typeof(ServiceAddresses));
+                        foreach(var item in new[]{pair.Remote,pair.Local}){
+                            if(item.Pointer==IntPtr.Zero||item.Size<30)continue;
+                            var bytes=new byte[30];Marshal.Copy(item.Pointer,bytes,0,30);
+                            int port=BitConverter.ToInt32(bytes,26);
+                            if(BitConverter.ToUInt16(bytes,0)==AfBth&&BitConverter.ToUInt64(bytes,2)==address&&port>=1&&port<=30){
+                                Array.Clear(bytes,10,16);return bytes;
+                            }
+                        }
+                    }
+                }
+            }finally{
+                if(lookup!=IntPtr.Zero)WSALookupServiceEnd(lookup);
+                if(buffer!=IntPtr.Zero)Marshal.FreeHGlobal(buffer);
+                if(context!=IntPtr.Zero)Marshal.FreeHGlobal(context);Marshal.FreeHGlobal(service);
+            }
         }
 
         internal static byte[] Endpoint(ulong address)

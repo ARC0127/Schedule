@@ -34,7 +34,10 @@ internal static class BluetoothTransport
         string pipe = TestPipe;
         if (pipe == null) {
             try{return ScheduleSync.Rfcomm.Open(address);}
-            catch(System.Net.Sockets.SocketException error){throw new IOException("Windows 蓝牙连接未能建立（错误 "+error.NativeErrorCode+"）："+error.Message,error);}
+            catch(System.Net.Sockets.SocketException error){
+                string detail=error.NativeErrorCode==10049?"未找到手机的 Schedule 同步服务。请确认手机蓝牙和后台自动同步已开启；电脑会继续重试。":error.Message;
+                throw new IOException("Windows 蓝牙连接未能建立（错误 "+error.NativeErrorCode+"）："+detail,error);
+            }
         }
         var stream = new NamedPipeClientStream(".", pipe, PipeDirection.InOut);
         try {stream.Connect(5000); return stream;}

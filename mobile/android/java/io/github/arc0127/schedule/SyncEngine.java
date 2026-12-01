@@ -30,7 +30,7 @@ final class SyncEngine implements AutoCloseable {
                 Uri uri=request.getUrl();String path=uri.getPath();
                 try {
                     if(!"https".equals(uri.getScheme())||!"schedule.local".equals(uri.getHost())||
-                       !Arrays.asList("/sync-worker.html","/sync-worker.js","/sync-engine.js","/sync.js","/journal.js").contains(path))throw new IOException();
+                       !Arrays.asList("/sync-worker.html","/sync-worker.js","/sync-engine.js","/analysis.js","/sync.js","/journal.js").contains(path))throw new IOException();
                     return new WebResourceResponse(path.endsWith(".js")?"application/javascript":"text/html","UTF-8",context.getAssets().open(path.substring(1)));
                 }catch(Exception error){return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));}
             }

@@ -15,6 +15,7 @@ public final class SyncService extends Service {
     static volatile SyncService current;
     static volatile String status="idle";
     private static final int NOTICE=6201;
+    static final String CHANNEL="schedule-sync";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private BluetoothSync listener;
     private SyncEngine engine;
@@ -52,51 +53,70 @@ public final class SyncService extends Service {
         catch(RuntimeException error){status="error:后台同步未启动，请打开 Schedule / Open Schedule to resume background sync: "+error.getMessage();notifyUi("permissions",new JSONObject());}
     }
     static void notifyUi(String event,Object value){MainActivity current=activity;if(current!=null)current.syncEvent(event,value);}
-    private final BroadcastReceiver radios=new BroadcastReceiver(){public void onReceive(Context c,Intent intent){restart();}};
+    private final Runnable health=new Runnable(){public void run(){if(destroyed)return;restart(false);handler.postDelayed(this,60000);}};
+    private final BroadcastReceiver radios=new BroadcastReceiver(){public void onReceive(Context c,Intent intent){
+        if(BluetoothDevice.ACTION_ACL_CONNECTED.equals(intent.getAction())){
+            BluetoothDevice device=intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if(device==null||!preferences(c).getString("peer","").equalsIgnoreCase(device.getAddress()))return;
+        }
+        restart(true);
+    }};
+    static void createChannel(Context c){
+        NotificationChannel channel=new NotificationChannel(CHANNEL,"后台同步 / Background sync",NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription("只控制后台服务提示，不影响日程提醒 / Background service notice only; event reminders are separate.");channel.setShowBadge(false);
+        c.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+    }
+    static Intent notificationSettings(Context c){
+        createChannel(c);
+        return new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,c.getPackageName()).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,CHANNEL);
+    }
     @Override public void onCreate(){
         super.onCreate();
-        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("schedule-sync","Schedule 同步 / Sync",NotificationManager.IMPORTANCE_LOW));
+        createChannel(this);
         startForeground(NOTICE,notification());
         IntentFilter filter=new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(radios,filter,Context.RECEIVER_EXPORTED);else registerReceiver(radios,filter);
         engine=new SyncEngine(this);
         try{access=new JournalAccess(this,engine::query,()->{MainActivity active=activity;if(active!=null)active.syncGuard();},()->notifyUi("journal",new JSONObject()));}
         catch(Exception error){setStatus("error:"+error.getMessage());stopSelf();return;}
         current=this;
+        handler.postDelayed(health,60000);
     }
     private Notification notification(){
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,0,new Intent(this,SyncService.class).setAction("pause"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,"schedule-sync").setSmallIcon(android.R.drawable.ic_menu_my_calendar).setContentTitle("Schedule")
-            .setContentText("后台服务已开启 / Background service enabled").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+        return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_my_calendar).setContentTitle("Schedule")
+            .setContentText("后台同步 / Background sync").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setLocalOnly(true)
             .addAction(new Notification.Action.Builder(null,"暂停 / Pause",stop).build()).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
         if(intent!=null&&"pause".equals(intent.getAction())){disable(this);return START_NOT_STICKY;}
         if(!preferences(this).getBoolean("enabled",true)){stopSelf();return START_NOT_STICKY;}
-        restart();return START_STICKY;
+        restart(true);return START_STICKY;
     }
-    private void restart(){
+    private void restart(boolean refresh){
         if(destroyed)return;
         try {
             String selected=preferences(this).getString("peer","");
             BluetoothManager manager=getSystemService(BluetoothManager.class);BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
             if(adapter==null||!adapter.isEnabled()){closeListener();setStatus("offline");return;}
             if(selected.isEmpty()||adapter.getRemoteDevice(selected).getBondState()!=BluetoothDevice.BOND_BONDED)throw new IOException("请重新选择已配对电脑 / Select a paired computer");
-            if(listener!=null&&peer.equals(selected))return;
+            if(listener!=null&&peer.equals(selected)&&!listener.retireIfIdle(refresh?0:Long.MAX_VALUE))return;
             closeListener();peer=selected;final int sessionId=generation;
             BluetoothSync session=new BluetoothSync(this,adapter,EventStore.get(this),peer,()->{
                 try{ReminderReceiver.reconcile(this);}catch(Exception error){setStatus("error:"+error.getMessage());}
                 notifyUi("events",new JSONObject());
             },value->handler.post(()->{if(!destroyed&&sessionId==generation)listenerStatus(value);}),access);
             listener=session;session.start();
-        }catch(Exception error){setStatus("error:"+error.getMessage());}
+        }catch(Exception error){closeListener();setStatus("error:"+error.getMessage());}
     }
     private void closeListener(){generation++;if(retry!=null){handler.removeCallbacks(retry);retry=null;}if(listener!=null)listener.close();listener=null;}
     private void listenerStatus(String value){
         if(value.startsWith("listener-error:")){
             String detail=value.substring(15);closeListener();setStatus("retrying:"+detail);
-            retry=()->{retry=null;if(!destroyed&&preferences(this).getBoolean("enabled",true))restart();};
+            retry=()->{retry=null;if(!destroyed&&preferences(this).getBoolean("enabled",true))restart(false);};
             handler.postDelayed(retry,30000);return;
         }
         setStatus(value);

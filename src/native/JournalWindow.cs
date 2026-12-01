@@ -331,16 +331,19 @@ internal class JournalWindow : Form
     async Task AutoSyncTick() {
         if(!ready||closing||transitionPending||updateBusy||bluetoothRunning||autoChecking||!autoSettings.Enabled||autoSettings.Peer==""||DateTime.UtcNow<autoPolicy.RetryAfter)return;
         autoChecking=true;
+        bool committed=false;
         try {
             var review=JournalSyncReview.Load();
             if(review!=null&&!Convert.ToBoolean(review["approved"])){autoSettings.Message="有冲突待确认，自动同步已暂停";return;}
             ulong peer=Convert.ToUInt64(autoSettings.Peer,16);Dictionary<string,object> status;
             BluetoothTransport.ProbeConnection probe;
+            autoSettings.LastAttempt=DateTime.UtcNow;autoSettings.Phase="连接手机";
             try {probe=await Task.Run(()=>new BluetoothTransport.ProbeConnection(peer,autoSettings.Hours));}
             catch(Exception error){autoPolicy.Failure(DateTime.UtcNow,true);autoSettings.Message="暂未连接到手机，将自动重试";autoSettings.Error=error.Message;return;}
             using(probe) {
             status=probe.Status;
             autoSettings.Error="";
+            autoSettings.Phase="检查改动";
             if(!autoSettings.Enabled)return;
             if(!ScheduleSync.Wire.Boolean(status,"enabled")){autoSettings.Message="手机已暂停自动同步";return;}
             var changed=DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(status["changed"])).UtcDateTime;
@@ -348,22 +351,34 @@ internal class JournalWindow : Form
             string revision=Convert.ToString(status["revision"])+"|"+localChanged.Ticks;
             int hours=autoSettings.Hours;
             bool due=autoPolicy.Due(DateTime.UtcNow,revision,changed,hours);autoPolicy.Reachable=true;
-            if(!due)return;
+            if(!due){autoSettings.Message="手机已连接，等待下次同步";return;}
+            autoSettings.Phase="传输内容";
             autoSettings.Message="正在自动同步…";await PublishAutoStatus();
             var connected=await Task.Run(()=>probe.Continue());
             await SyncBluetooth(new Dictionary<string,object>{{"address",autoSettings.Peer},{"wifi",true}},true,connected);
             }
             review=JournalSyncReview.Load();
             if(review!=null){autoSettings.Message="有冲突待确认，自动同步已暂停";return;}
+            committed=true;
+            // The journal transaction has already been acknowledged by both
+            // devices. A subsequent availability probe must not erase that success.
+            autoSettings.LastSuccess=DateTime.UtcNow;autoSettings.Message="已自动同步";autoSettings.Error="";autoSettings.Save();
+            autoPolicy.Success(autoSettings.LastSuccess,Convert.ToString(status["revision"])+"|"+File.GetLastWriteTimeUtc(Program.StateFile).Ticks);
+            autoSettings.Phase="保存结果";
             // Import redraws the editor and can queue a projection save. Settle it
             // before recording the baseline, otherwise that save looks like a new edit.
             var settled=Program.Json.Deserialize<Dictionary<string,object>>(await ExecuteApi(Program.Json.Serialize(new{op="get_day",date=DateTime.Now.ToString("yyyy-MM-dd")})));
             if(!Convert.ToBoolean(settled["ok"]))throw new InvalidOperationException(Convert.ToString(settled["error"]));
+            autoSettings.Phase="核对连接";
             status=await Task.Run(()=>ProbePhone(peer));
             string baseline=Convert.ToString(status["revision"])+"|"+File.GetLastWriteTimeUtc(Program.StateFile).Ticks;
-            autoPolicy.Success(DateTime.UtcNow,baseline);autoSettings.LastSuccess=autoPolicy.LastSuccess;autoSettings.Message="已自动同步";autoSettings.Save();
-        }catch(Exception error){autoPolicy.Failure(DateTime.UtcNow,false);autoSettings.Message="本次同步未完成，将稍后重试";autoSettings.Error=error.Message;}
-        finally{autoChecking=false;if(!closing&&!IsDisposed)BeginInvoke(new Action(async delegate{await PublishAutoStatus();}));}
+            autoPolicy.Success(DateTime.UtcNow,baseline);autoSettings.LastSuccess=autoPolicy.LastSuccess;autoSettings.Message="已自动同步";autoSettings.Phase="完成";
+        }catch(Exception error){autoPolicy.Failure(DateTime.UtcNow,false);autoSettings.Message=committed?"内容已同步，连接复查未完成，将自动重试":"本次同步未完成，将稍后重试";autoSettings.Error=error.Message;}
+        finally{
+            autoChecking=false;
+            try{autoSettings.Save();}catch(Exception error){autoSettings.Error+=" · 无法保存同步状态："+error.Message;}
+            if(!closing&&!IsDisposed)BeginInvoke(new Action(async delegate{await PublishAutoStatus();}));
+        }
     }
     async Task PublishAutoStatus(){if(!closing&&!IsDisposed&&web.CoreWebView2!=null)await web.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('journal:auto-sync',{detail:"+Program.Json.Serialize(autoSettings.View())+"}))");}
     async Task AnalysisTick(){

@@ -20,6 +20,8 @@ final class BluetoothSync {
     private final android.content.Context context;
     private volatile WifiSync wifi;
     private volatile String phase="accept";
+    private Thread worker;
+    private long lastContact=android.os.SystemClock.elapsedRealtime();
 
     BluetoothSync(android.content.Context context,BluetoothAdapter adapter, EventStore events, String address, Runnable updated, Consumer<String> status, JournalTransfer.Access journal) {
         this.context=context;
@@ -31,11 +33,11 @@ final class BluetoothSync {
         this.journal = journal;
     }
 
-    void start() {
-        new Thread(this::listen, "Schedule RFCOMM").start();
+    synchronized void start() {
+        worker=new Thread(this::listen, "Schedule RFCOMM");worker.start();
     }
 
-    void close() {
+    synchronized void close() {
         stopped = true;
         WifiSync direct=wifi;if(direct!=null)direct.close();
         shutdownSocket(connection);
@@ -44,6 +46,14 @@ final class BluetoothSync {
             try { accepting.close(); } catch (IOException ignored) {}
         }
         timer.shutdownNow();
+    }
+
+    // A live Service/notification does not prove its SDP registration is still
+    // reachable. Renew only an idle listener, never an accepted transfer.
+    synchronized boolean retireIfIdle(long idleMillis) {
+        if(connection!=null)return false;
+        if(!stopped&&worker!=null&&worker.isAlive()&&android.os.SystemClock.elapsedRealtime()-lastContact<idleMillis)return false;
+        close();return true;
     }
 
     private static void shutdownSocket(BluetoothSocket socket) {
@@ -59,10 +69,9 @@ final class BluetoothSync {
             status.accept("waiting");
             while (!stopped) {
                 try (BluetoothSocket socket = accepting.accept()) {
-                    connection = socket;
-                    if (stopped) return;
                     BluetoothDevice peer = socket.getRemoteDevice();
                     if (!address.equalsIgnoreCase(peer.getAddress()) || peer.getBondState() != BluetoothDevice.BOND_BONDED) continue;
+                    synchronized(this){if(stopped)return;connection=socket;lastContact=android.os.SystemClock.elapsedRealtime();}
                     try (TransferWatchdog progress=new TransferWatchdog(android.os.SystemClock::elapsedRealtime,120000)) {
                         progress.start(timer,()->shutdownSocket(socket));
                         try {exchange(socket,progress);}catch(Exception error){
@@ -79,7 +88,7 @@ final class BluetoothSync {
                             if(transportFailure(error))return;
                         }
                     } finally {
-                        connection = null;
+                        synchronized(this){connection=null;lastContact=android.os.SystemClock.elapsedRealtime();}
                     }
                 }
             }

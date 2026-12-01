@@ -4,7 +4,7 @@
 <p align="center"><b>A little space for a clearer day.</b></p>
 <p align="center">Windows × Android · Calendars, ideas and projects · Local storage, two-way sync</p>
 <p align="center"><a href="README.md">简体中文</a> · <b>English</b></p>
-<p align="center"><a href="https://github.com/ARC0127/Schedule/releases/tag/v0.0.15">Download</a> · <a href="docs/releases/0.0.15.md">Release notes</a> · <a href="https://arc0127.github.io/">ARCLIGHT</a> · <a href="LICENSE">MIT</a></p>
+<p align="center"><a href="https://github.com/ARC0127/Schedule/releases/tag/v0.0.16">Download</a> · <a href="docs/releases/0.0.16.md">Release notes</a> · <a href="https://arc0127.github.io/">ARCLIGHT</a> · <a href="LICENSE">MIT</a></p>
 
 ![Schedule: organize on your desktop, capture ideas on your phone](docs/images/hero.png)
 
@@ -12,9 +12,9 @@
 
 ## Choose your device
 
-| Windows 0.0.15 | Android 1.1.14 | Desktop + phone |
+| Windows 0.0.16 | Android 1.1.15 | Desktop + phone |
 | :--- | :--- | :--- |
-| [**Download Windows ZIP**](https://github.com/ARC0127/Schedule/releases/download/v0.0.15/Schedule-0.0.15-windows-x64.zip) | [**Download Android APK**](https://github.com/ARC0127/Schedule/releases/download/v0.0.15/Schedule.Android-1.1.14.apk) | [**Download both**](https://github.com/ARC0127/Schedule/releases/download/v0.0.15/Schedule-Windows-0.0.15-Android-1.1.14.zip) |
+| [**Download Windows ZIP**](https://github.com/ARC0127/Schedule/releases/download/v0.0.16/Schedule-0.0.16-windows-x64.zip) | [**Download Android APK**](https://github.com/ARC0127/Schedule/releases/download/v0.0.16/Schedule.Android-1.1.15.apk) | [**Download both**](https://github.com/ARC0127/Schedule/releases/download/v0.0.16/Schedule-Windows-0.0.16-Android-1.1.15.zip) |
 | Extract the entire folder and open `Journal.exe` | Install over your existing app to keep its data | Both apps and installation instructions |
 
 Windows requires Windows 10/11 x64, .NET Framework 4.8 and [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Android requires 8.0 or later. The Windows executable is unsigned and may show an unknown-publisher prompt. Python and Node.js are not required to use the apps.
@@ -29,17 +29,14 @@ Windows requires Windows 10/11 x64, .NET Framework 4.8 and [WebView2 Runtime](ht
 
 On Windows, connect local folders, drop files, resize your sidebar and editor, and preview today from a floating desktop icon or the tray. Codex and Claude Code share the same local read/write interface.
 
-## New: manual analysis and questions
+## New: background sync recovery
 
-- **Choose before sharing:** open Analysis & questions on Windows or Reflect on Android. Select a day, the last seven days or a project, preview the text, then submit manually.
-- **Use a local assistant:** bind an installed Codex or Claude Code on Windows. Codex selects the latest available flagship series supporting xhigh; Claude uses Opus / xhigh.
-- **Sync requests and reports:** the computer processes phone requests, and a later sync returns the report. Saving, hourly sync and reconnection never create analysis requests.
-- **Keep original notes:** a separate project stores source snapshots and reports. Images and linked file contents are excluded. Repeated sync does not repeat calls; failures require manual retry.
-- **Update through OTA:** use the Windows download icon or Android Sync → Software updates. Upgrade both devices before syncing analysis requests.
+- **Export phone records again:** load the missing background analysis validator so analysis requests no longer block notes, ideas and events from exporting.
+- **Recover the connection:** Windows discovers a fresh phone service when a cached Bluetooth channel is invalid. Android checks and restores a failed idle listener.
+- **Hide the background notice when desired:** Android **Sync → Hide background sync notification** opens settings for that category. Turning it off preserves automatic sync and event reminders.
+- **Understand the last attempt:** Windows retains the last check time and failure stage. A connection check after a successful transfer no longer erases the success time.
 
-First, save a binding in Windows **Analysis & questions → Bind local assistant**. Selected text goes to that assistant service under its account and usage charges. See the [guide](docs/analysis.md) and [release notes](docs/releases/0.0.15.md).
-
-A real Codex call with synthetic Chinese input passed. Claude integration and process tests passed, but a real local call did not return within the three-minute test window; success is not yet confirmed. The previously reported physical Bluetooth error 10022 also remains unverified. OTA uses each device's internet connection independently of Bluetooth sync.
+Automatic sync still defaults to hourly, with conflicts reviewed on Windows. Manual Analysis & questions remains available; see the [guide](docs/analysis.md). Android background export/import and Windows automatic retry tests passed. Receiving records from the user's phone after installation still needs verification. See the [release notes](docs/releases/0.0.16.md).
 
 <details>
 <summary><b>See the desktop calendar, tasks and expanded Android month</b></summary>
@@ -52,7 +49,7 @@ A real Codex call with synthetic Chinese input passed. Claude integration and pr
 
 ## Your first sync
 
-Windows **0.0.15** / Android **1.1.14** support in-app updates. Click the download icon in the Windows toolbar, or open **Sync → Software updates** on Android, to check the latest stable GitHub release, read its notes and download an update. Downloads are checked before installation. Android also verifies the app signature and requires system installation confirmation. Older versions need one manual in-place upgrade to gain this entry. See the [release notes](docs/releases/0.0.15.md).
+Windows **0.0.16** / Android **1.1.15** support in-app updates. Click the download icon in the Windows toolbar, or open **Sync → Software updates** on Android, to check the latest stable GitHub release, read its notes and download an update. Downloads are checked before installation. Android also verifies the app signature and requires system installation confirmation. Older versions need one manual in-place upgrade to gain this entry. See the [release notes](docs/releases/0.0.16.md).
 
 Both apps support background automatic sync. Select and enable the paired device once on each side. Sync defaults to every **hour**, runs once after reconnecting, and sends saved changes after an idle period. Windows offers 1/2/4/8-hour intervals. The phone's sync page can be closed; its background notification offers Pause. Unsaved drafts and pending conflicts defer synchronization. Keep Windows Schedule running, including in the tray. System background restrictions may delay execution.
 
@@ -105,7 +102,7 @@ Pasting multiline text or equations keeps them in the current idea, including bl
 
 New ideas start as ordinary notes. Mark one as a task to add importance or a linked schedule. Events can link to ideas from any date and follow that idea's completion; Todo shows one item for the idea and its linked events. Completing it from the calendar, project or event synchronizes the other views and cancels linked reminders. Converting it back to a note clears its deadline and detaches events, retaining them as standalone events. Existing checked ideas migrate to completed tasks; existing task flags and deadlines remain todos.
 
-Text styles persist with each record and appear in project overviews and expanded day views. Copying within the app preserves styles, while plain-text copying retains the source text. These features are included in the v0.0.15 Windows download.
+Text styles persist with each record and appear in project overviews and expanded day views. Copying within the app preserves styles, while plain-text copying retains the source text. These features are included in the v0.0.16 Windows download.
 
 The desktop app opens today's date on startup. Midnight, tray restoration, and wake-up refresh the current day. An idle view of today follows the new day; active editing and historical-date browsing stay on their selected date. The Today button always reads the current system date.
 
@@ -162,7 +159,7 @@ The first build downloads pinned NuGet dependencies and uses the .NET Framework 
 py -3 scripts/package_release.py
 ```
 
-The output is `dist/Schedule-0.0.15-windows-x64.zip`. It includes the app, both READMEs, the home screenshot, licenses, and the notes for this release.
+The output is `dist/Schedule-0.0.16-windows-x64.zip`. It includes the app, both READMEs, the home screenshot, licenses, and the notes for this release.
 
 Development tests also require Node.js and npm:
 
@@ -188,7 +185,7 @@ npm run test:math-svg
 py -3 scripts/test_native_models.py
 ```
 
-Native tests require a desktop session and WebView2, and set an isolated data directory before process startup. CI runs model tests and a Windows build. A version tag prepares a draft release using the [versioned notes](docs/releases/0.0.15.md). The same-signed Android APK and combined bundle are attached before publication.
+Native tests require a desktop session and WebView2, and set an isolated data directory before process startup. CI runs model tests and a Windows build. A version tag prepares a draft release using the [versioned notes](docs/releases/0.0.16.md). The same-signed Android APK and combined bundle are attached before publication.
 
 Each document load reads the current file before enabling editing. Failed reads block editing, stale saves reject external file changes, and unchanged saves preserve the previous backup.
 
@@ -200,4 +197,4 @@ Windows currently has a Chinese interface; Android supports Chinese and English.
 
 Made by [**ARCLIGHT**](https://arc0127.github.io/) and released under the [MIT License](LICENSE). Report problems through [Issues](https://github.com/ARC0127/Schedule/issues).
 
-[Architecture and data model (Chinese)](docs/architecture.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [v0.0.15 release notes](docs/releases/0.0.15.md)
+[Architecture and data model (Chinese)](docs/architecture.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [v0.0.16 release notes](docs/releases/0.0.16.md)

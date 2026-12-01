@@ -889,7 +889,9 @@ function renderSync() {
   if(auto.peer&&permissions.companionSupported&&!permissions.companionAssociated)sync.append(button(t('允许后台自动连接','Allow background reconnection'),()=>action('companion'),'quiet'));
   sync.append(node('p',t('首次选定电脑后会记住设备，无需再次点击连接。允许后台连接后，系统可在电脑重新连接时唤醒同步。','Your selected computer is remembered. No repeated Connect action is needed. Background permission lets Android wake sync when the computer reconnects.'),'muted'));
   sync.append(button(t('后台运行设置','Background app settings'),()=>action('backgroundSettings'),'quiet'));
-  sync.append(node('p',t(`每 ${auto.hours} 小时尝试，重连后同步一次。周期在电脑端修改。后台仅保留静默服务通知，进度和错误在此查看；有草稿时延后。`,`Try every ${auto.hours} hours and after reconnecting. Change the interval on Windows. A quiet service notification stays visible; progress and errors remain here. Unsaved drafts defer sync.`),'muted'));
+  sync.append(node('p',t(`每 ${auto.hours} 小时尝试，重连后同步一次。周期在电脑端修改。进度和错误在此查看；有草稿时延后。`,`Try every ${auto.hours} hours and after reconnecting. Change the interval on Windows. Progress and errors stay here. Unsaved drafts defer sync.`),'muted'));
+  sync.append(button(t('隐藏后台同步通知','Hide background sync notification'),()=>action('syncNotification'),'quiet'));
+  sync.append(node('p',t('在打开的系统设置里关闭此通知类别即可，自动同步和日程提醒仍保留。','Turn off this notification category in system settings. Automatic sync and event reminders stay enabled.'),'muted'));
   if(!permissions.wifiPermission)sync.append(button(t('允许 Wi-Fi 直连加速', 'Allow direct Wi-Fi transfer'),()=>action('wifiPermission'),'quiet'));
   sync.append(node('p',t('自动同步优先局域网，否则使用蓝牙，不切换网络。电脑手动同步时可启用临时热点加速。原图只补传缺失部分。','Automatic sync uses LAN or Bluetooth without switching networks. Manual sync on Windows can use a temporary hotspot. Only missing original images are transferred.'),'muted'));
   const status = {

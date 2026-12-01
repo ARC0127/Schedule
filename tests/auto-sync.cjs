@@ -45,7 +45,7 @@ function peer(socket){
 
 const model=require('../src/web/sync.js');
 let phone={schema:2,base:{},entities:{'note/2034-03-14':{date:'2034-03-14',title:'',text:'PHONE AUTO',important:false,formats:[]}},assets:{}},revision='1',changed=0,transfers=0,probes=0,radio=true;
-let releaseProbe,connections=0,reused=0,interruptNext=false,interruptions=0;
+let releaseProbe,connections=0,reused=0,interruptNext=false,interruptions=0,failFollowup=false,postProbeFailures=0;
 const probeGate=new Promise(resolve=>{releaseProbe=resolve;});
 const serverErrors=[];
 async function handle(socket){
@@ -55,6 +55,7 @@ async function handle(socket){
     let hello=await stream.read();
     if(!radio){socket.destroy();return;}
     if(hello.autoProbe){
+      if(failFollowup&&transfers===2){failFollowup=false;postProbeFailures++;socket.destroy();return;}
       probes++;assert.equal(hello.hours,2);assert.equal(hello.continueSync,true);
       if(probes===1)await probeGate;
       stream.send({v:1,type:'auto-status',enabled:true,hours:2,revision,changed,continueSync:true});
@@ -97,10 +98,16 @@ async function until(test,timeout=70000){const end=Date.now()+timeout;while(Date
   cases.push('Availability polling does not repeat an unchanged successful transfer');
   const read=await api({op:'get_day',date:'2034-03-14'});
   interruptNext=true;
+  failFollowup=true;const priorSuccess=(await page.evaluate(()=>window.journalNative.call('autoSyncSettings'))).lastSuccessUtc;
   const edited=await api({op:'add_idea',date:'2034-03-14',text:'DESKTOP AUTO CHANGE',revision:read.revision});assert.equal(edited.ok,true);
   await until(()=>interruptions===1);await until(()=>transfers===2,100000);await until(async()=>Object.values(phone.entities).some(v=>v.text==='DESKTOP AUTO CHANGE'));
   cases.push('An interrupted transport reconnects and finishes automatically without reopening the sync dialog');
   cases.push('A saved desktop change automatically reaches the peer after idle debounce');
+  await until(()=>postProbeFailures===1);
+  await until(async()=>!!(await page.evaluate(()=>window.journalNative.call('autoSyncSettings'))).error);
+  const diagnostic=JSON.parse(fs.readFileSync(path.join(profile,'auto-sync.json'),'utf8'));
+  assert.ok(diagnostic.lastSuccessUtc>priorSuccess);assert.ok(diagnostic.error);assert.equal(diagnostic.phase,'核对连接');assert.match(diagnostic.message,/内容已同步/);assert.ok(diagnostic.lastAttemptUtc);
+  cases.push('A failed post-transfer probe preserves acknowledged success and persists actionable attempt diagnostics');
   // Same record changed independently; do not allow automatic conflict resolution.
   phone.entities=structuredClone(phone.entities);phone.entities['note/2034-03-14'].text='PHONE CONFLICT';revision=String(Number(revision)+1);
   const journal=await saved();
@@ -108,7 +115,9 @@ async function until(test,timeout=70000){const end=Date.now()+timeout;while(Date
   journal.WidgetState.privateContent.edits['2034-03-14'].body='DESKTOP CONFLICT';
   fs.writeFileSync(file,JSON.stringify(journal));
   await page.reload();await page.waitForFunction(()=>window.journalReady);
-  await until(()=>fs.existsSync(path.join(profile,'sync-review.json')));
+  // The injected post-transfer disconnect adds retry backoff; a reload also
+  // settles a projection save before the next 30-second polling tick.
+  await until(()=>fs.existsSync(path.join(profile,'sync-review.json')),140000);
   const pending=JSON.parse(fs.readFileSync(path.join(profile,'sync-review.json'),'utf8'));assert.equal(pending.approved,false);
   const before=fs.readFileSync(file,'utf8'),count=transfers;await pause(32000);
   assert.equal(transfers,count);assert.equal(fs.readFileSync(file,'utf8'),before);
